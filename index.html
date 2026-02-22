@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SUMA VENTAS QR</title>
+    <!-- Enlace al Manifiesto (Esencial para instalar) -->
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#8a1c1c">
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; padding: 20px; background-color: #fff5f5; color: #333; }
+        h1 { color: #8a1c1c; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(139, 0, 0, 0.15); border-top: 5px solid #e53e3e; }
+        .upload-section { background: #fff0f0; padding: 20px; border-radius: 8px; border: 2px dashed #fc8181; text-align: center; margin-bottom: 20px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 14px; }
+        th, td { border: 1px solid #feb2b2; padding: 10px; text-align: left; }
+        th { background-color: #fed7d7; color: #742a2a; }
+        .resumens-box { margin-bottom: 30px; border: 1px solid #fc8181; background-color: #fff5f5; padding: 15px; border-radius: 8px; }
+        #tabla-resumen thead th { background-color: #c53030; color: white; }
+        .total-row { font-weight: bold; background-color: #822727 !important; color: white; }
+        #installBtn { display: none; background: #c53030; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin-bottom: 15px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <button id="installBtn">📲 Instalar App</button>
+    <h1>📊SUMA VENTAS QR</h1>
+    
+    <div class="upload-section">
+        <p>Sube tu Excel (con columnas Glosa e Importe)</p>
+        <input type="file" id="input-excel" accept=".xls,.xlsx" />
+    </div>
+
+    <div id="area-resumen" style="display:none;">
+        <div class="resumen-box">
+            <h2>💰 Resumen de Totales</h2>
+            <table id="tabla-resumen">
+                <thead><tr><th>Glosa</th><th>Total</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <h3>Detalle:</h3>
+    <div style="overflow-x:auto;">
+        <table id="tabla-datos"><thead></thead><tbody></tbody></table>
+    </div>
+</div>
+
+<script>
+    // LÓGICA DEL EXCEL
+    document.getElementById('input-excel').addEventListener('change', function(e) {
+        var reader = new FileReader();
+        reader.readAsArrayBuffer(e.target.files[0]);
+        reader.onload = function(e) {
+            var data = new Uint8Array(reader.result);
+            var workbook = XLSX.read(data, {type: 'array'});
+            var jsonData = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], {header: 1});
+            if (jsonData.length) { mostrarTabla(jsonData); generarResumen(jsonData); }
+        };
+    });
+
+    function generarResumen(data) {
+        var headers = data[0]; 
+        var idxGlosa = headers.findIndex(h => h && h.toString().toLowerCase().includes("glosa"));
+        var idxImporte = headers.findIndex(h => h && h.toString().toLowerCase().includes("importe"));
+        var area = document.getElementById("area-resumen");
+        var tbody = document.querySelector("#tabla-resumen tbody");
+        tbody.innerHTML = ""; 
+
+        if (idxGlosa === -1 || idxImporte === -1) { area.style.display = "none"; return; }
+        area.style.display = "block";
+
+        var totales = {}; var granTotal = 0;
+        for (var i = 1; i < data.length; i++) {
+            var f = data[i]; if(!f.length) continue;
+            var g = f[idxGlosa] || "Sin Clasificar";
+            var m = parseFloat(f[idxImporte]) || 0;
+            totales[g] = (totales[g] || 0) + m; granTotal += m;
+        }
+
+        for (var k in totales) {
+            tbody.innerHTML += `<tr><td>${k}</td><td>${totales[k].toLocaleString('es-ES', {minimumFractionDigits: 2})}</td></tr>`;
+        }
+        tbody.innerHTML += `<tr class="total-row"><td>TOTAL</td><td>${granTotal.toLocaleString('es-ES', {minimumFractionDigits: 2})}</td></tr>`;
+    }
+
+    function mostrarTabla(data) {
+        var thead = document.querySelector("#tabla-datos thead");
+        var tbody = document.querySelector("#tabla-datos tbody");
+        thead.innerHTML = ""; tbody.innerHTML = "";
+        if(data.length) {
+            var tr = document.createElement("tr");
+            data[0].forEach(c => tr.innerHTML += `<th>${c}</th>`);
+            thead.appendChild(tr);
+        }
+        for(var i=1; i<Math.min(data.length, 50); i++) {
+            var tr = document.createElement("tr");
+            for(var j=0; j<data[0].length; j++) tr.innerHTML += `<td>${data[i][j] || ""}</td>`;
+            tbody.appendChild(tr);
+        }
+    }
+
+    // REGISTRO DEL SERVICE WORKER (PWA)
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./service-worker.js')
+                .then(reg => console.log('Service Worker registrado', reg))
+                .catch(err => console.log('Error SW:', err));
+        });
+    }
+
+    // BOTÓN DE INSTALAR
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        const btn = document.getElementById('installBtn');
+        btn.style.display = 'block';
+        btn.addEventListener('click', () => {
+            deferredPrompt.prompt();
+            deferredPrompt.userChoice.then((choice) => {
+                if (choice.outcome === 'accepted') btn.style.display = 'none';
+                deferredPrompt = null;
+            });
+        });
+    });
+</script>
+</body>
+</html>
